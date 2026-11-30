@@ -619,6 +619,9 @@ func TestSprintDHardening(t *testing.T) {
 			t.Fatalf("blocked.html still references external CDN %q", banned)
 		}
 	}
+	if !strings.Contains(blockBody, "data:image/png;base64,") {
+		t.Fatalf("expected embedded Athena Shield PNG logo in blocked.html")
+	}
 	if !strings.Contains(recBlock.Header().Get("Content-Security-Policy"), "default-src 'none'") {
 		t.Fatalf("expected strict default-src 'none' CSP on block page, got %q", recBlock.Header().Get("Content-Security-Policy"))
 	}

@@ -3,6 +3,7 @@ package web
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -62,7 +63,15 @@ func NewServer(
 	n *alert.Notifier,
 	rt *proxy.Router,
 ) (*Server, error) {
+	var logoDataURI template.URL
+	if logoBytes, readErr := fs.ReadFile(webassets.FS, "static/athena-logo.png"); readErr == nil && len(logoBytes) > 0 {
+		logoDataURI = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(logoBytes))
+	}
+
 	funcs := template.FuncMap{
+		"athenaLogoURI": func() template.URL {
+			return logoDataURI
+		},
 		"firstChar": func(str string) string {
 			if str == "" {
 				return "A"
@@ -143,7 +152,7 @@ func (sv *Server) RenderBlocked(w http.ResponseWriter, data proxy.BlockPageData)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 	w.WriteHeader(data.StatusCode)
 	_ = sv.blockedTpl.ExecuteTemplate(w, "blocked.html", data)
 }

@@ -14,40 +14,60 @@
     <style>
         *, *::before, *::after { box-sizing: border-box; }
         :root {
-            --bg: #fafafa;
+            --bg: #f6f8fc;
+            --grid: rgba(29, 92, 224, 0.06);
             --card-bg: #ffffff;
-            --panel-bg: #f4f4f5;
-            --border: #e4e4e7;
-            --text: #18181b;
-            --muted: #71717a;
-            --subtle: #a1a1aa;
-            --btn-primary-bg: #18181b;
-            --btn-primary-fg: #ffffff;
-            --btn-primary-hover: #27272a;
+            --panel-bg: #f8fafc;
+            --border: #e2e8f0;
+            --panel-border: #e2e8f0;
+            --text: #0f172a;
+            --muted: #475569;
+            --subtle: #64748b;
+            --brand: #1D5CE0;
+            --brand-hover: #1749b8;
+            --orange: #E8762E;
             --accent: #e11d48;
+            --accent-soft: rgba(225, 29, 72, 0.08);
+            --accent-border: rgba(225, 29, 72, 0.22);
             --warn: #d97706;
-            --ok: #10b981;
+            --warn-soft: rgba(232, 118, 46, 0.10);
+            --warn-border: rgba(232, 118, 46, 0.28);
+            --shadow: 0 20px 45px -20px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.04);
+            --pill-bg: #eef2ff;
+            --pill-fg: #1D5CE0;
+            --pill-border: #c7d2fe;
         }
         html.dark {
-            --bg: #09090b;
-            --card-bg: #111113;
-            --panel-bg: rgba(24, 24, 27, 0.72);
-            --border: #27272a;
-            --text: #fafafa;
-            --muted: #a1a1aa;
-            --subtle: #71717a;
-            --btn-primary-bg: #f4f4f5;
-            --btn-primary-fg: #18181b;
-            --btn-primary-hover: #e4e4e7;
+            --bg: #070b14;
+            --grid: rgba(59, 130, 246, 0.08);
+            --card-bg: #0f1624;
+            --panel-bg: #0a101b;
+            --border: #1e293b;
+            --panel-border: #1e293b;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --subtle: #64748b;
+            --brand: #2563eb;
+            --brand-hover: #1d4ed8;
+            --orange: #F5973E;
             --accent: #fb7185;
+            --accent-soft: rgba(244, 63, 94, 0.12);
+            --accent-border: rgba(244, 63, 94, 0.28);
             --warn: #fbbf24;
-            --ok: #34d399;
+            --warn-soft: rgba(245, 151, 62, 0.14);
+            --warn-border: rgba(245, 151, 62, 0.30);
+            --shadow: 0 24px 50px -20px rgba(0, 0, 0, 0.65);
+            --pill-bg: rgba(37, 99, 235, 0.15);
+            --pill-fg: #93c5fd;
+            --pill-border: rgba(59, 130, 246, 0.35);
         }
         html, body {
             margin: 0;
             padding: 0;
             min-height: 100vh;
-            background: var(--bg);
+            background-color: var(--bg);
+            background-image: radial-gradient(var(--grid) 1px, transparent 1px);
+            background-size: 22px 22px;
             color: var(--text);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             -webkit-font-smoothing: antialiased;
@@ -56,50 +76,96 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 20px;
+            padding: 24px 16px;
         }
-        .wrap { width: 100%; max-width: 512px; margin: 16px 0; }
+        .theme-btn {
+            position: fixed;
+            top: 16px;
+            right: 16px;
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card-bg);
+            color: var(--muted);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: color .15s ease, border-color .15s ease;
+        }
+        .theme-btn:hover { color: var(--text); border-color: var(--brand); }
+        .theme-btn .icon-sun { display: none; }
+        html.dark .theme-btn .icon-moon { display: none; }
+        html.dark .theme-btn .icon-sun { display: block; }
+
+        .wrap { width: 100%; max-width: 540px; }
         .card {
             background: var(--card-bg);
             border: 1px solid var(--border);
-            border-radius: 12px;
-            padding: 28px;
+            border-top: 3px solid {{if eq .StatusCode 429}}var(--orange){{else}}var(--brand){{end}};
+            border-radius: 16px;
+            padding: 32px 28px 24px;
+            box-shadow: var(--shadow);
             text-align: center;
         }
-        .brand {
+        .logo-wrap {
             display: inline-flex;
             align-items: center;
-            gap: 8px;
-            font-size: 12px;
-            font-weight: 600;
-            color: var(--muted);
+            justify-content: center;
             margin-bottom: 14px;
+            padding: 6px;
+            border-radius: 16px;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+        }
+        .logo {
+            width: 72px;
+            height: 72px;
+            object-fit: contain;
+            display: block;
+        }
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 5px 12px;
+            border-radius: 9999px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            margin-bottom: 12px;
+            background: {{if eq .StatusCode 429}}var(--warn-soft){{else}}var(--accent-soft){{end}};
+            color: {{if eq .StatusCode 429}}var(--orange){{else}}var(--accent){{end}};
+            border: 1px solid {{if eq .StatusCode 429}}var(--warn-border){{else}}var(--accent-border){{end}};
         }
         .dot {
             width: 7px;
             height: 7px;
             border-radius: 9999px;
-            background: {{if eq .StatusCode 429}}var(--warn){{else}}var(--accent){{end}};
+            background: {{if eq .StatusCode 429}}var(--orange){{else}}var(--accent){{end}};
         }
         h1 {
             margin: 0 0 8px;
-            font-size: 22px;
+            font-size: 24px;
             font-weight: 700;
-            letter-spacing: -0.02em;
+            letter-spacing: -0.025em;
             color: var(--text);
         }
         .lead {
-            margin: 0 auto 22px;
-            max-width: 420px;
-            font-size: 12px;
+            margin: 0 auto 24px;
+            max-width: 440px;
+            font-size: 13px;
             line-height: 1.6;
             color: var(--muted);
         }
         .panel {
             background: var(--panel-bg);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 16px;
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 16px 18px;
             text-align: left;
             font-size: 12px;
             margin-bottom: 22px;
@@ -110,9 +176,15 @@
             align-items: center;
             justify-content: space-between;
             padding-bottom: 10px;
-            margin-bottom: 10px;
-            border-bottom: 1px solid var(--border);
+            margin-bottom: 12px;
+            border-bottom: 1px solid var(--panel-border);
             font-weight: 600;
+            color: var(--text);
+        }
+        .panel-title {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
         }
         .link-btn {
             background: none;
@@ -120,32 +192,50 @@
             padding: 0;
             font: inherit;
             font-size: 11px;
-            font-weight: 500;
-            color: var(--muted);
+            font-weight: 600;
+            color: var(--brand);
             cursor: pointer;
         }
-        .link-btn:hover { color: var(--text); text-decoration: underline; }
-        .rows { display: flex; flex-direction: column; gap: 8px; font-size: 11px; }
-        .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-        .lbl { color: var(--subtle); flex-shrink: 0; }
-        .val { color: var(--text); font-weight: 500; text-align: right; word-break: break-all; }
-        .val-reason { color: {{if eq .StatusCode 429}}var(--warn){{else}}var(--accent){{end}}; font-weight: 500; text-align: right; word-break: break-all; }
-        .val-uri { color: var(--muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .row-sep { padding-top: 8px; border-top: 1px solid var(--border); }
-        .inc-btn { background: none; border: none; padding: 0; font: inherit; color: var(--text); font-weight: 600; cursor: pointer; }
-        .inc-btn:hover { text-decoration: underline; }
+        .link-btn:hover { text-decoration: underline; }
+        .rows { display: flex; flex-direction: column; gap: 9px; font-size: 12px; }
+        .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+        .lbl { color: var(--subtle); flex-shrink: 0; font-size: 11px; font-weight: 500; }
+        .val { color: var(--text); font-weight: 600; text-align: right; word-break: break-all; }
+        .val-reason { color: {{if eq .StatusCode 429}}var(--orange){{else}}var(--accent){{end}}; font-weight: 600; text-align: right; word-break: break-all; }
+        .val-uri { color: var(--muted); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; }
+        .row-sep { padding-top: 10px; margin-top: 2px; border-top: 1px dashed var(--panel-border); }
+        .inc-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: var(--pill-bg);
+            color: var(--pill-fg);
+            border: 1px solid var(--pill-border);
+            border-radius: 6px;
+            padding: 4px 9px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: opacity .15s ease;
+        }
+        .inc-btn:hover { opacity: 0.85; }
         .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
         .btn {
-            padding: 9px 16px;
-            border-radius: 8px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            padding: 10px 18px;
+            border-radius: 10px;
             font-size: 12px;
             font-weight: 600;
             cursor: pointer;
             border: 1px solid transparent;
-            transition: background-color .15s ease;
+            transition: background-color .15s ease, border-color .15s ease;
         }
-        .btn-primary { background: var(--btn-primary-bg); color: var(--btn-primary-fg); }
-        .btn-primary:hover { background: var(--btn-primary-hover); }
+        .btn-primary { background: var(--brand); color: #ffffff; }
+        .btn-primary:hover { background: var(--brand-hover); }
         .btn-secondary { background: var(--card-bg); color: var(--text); border-color: var(--border); }
         .btn-secondary:hover { background: var(--panel-bg); }
         .foot {
@@ -159,44 +249,66 @@
             color: var(--subtle);
             font-variant-numeric: tabular-nums;
         }
+        .foot-brand { font-weight: 600; color: var(--muted); }
         .toast {
             position: fixed;
             bottom: 20px;
             right: 20px;
             padding: 10px 14px;
-            border-radius: 8px;
-            background: var(--btn-primary-bg);
-            color: var(--btn-primary-fg);
+            border-radius: 10px;
+            background: #0f172a;
+            color: #ffffff;
             font-size: 12px;
-            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
+            font-weight: 500;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
             opacity: 0;
             transform: translateY(20px);
             pointer-events: none;
             transition: all .2s ease;
         }
         .toast.show { opacity: 1; transform: translateY(0); }
+        @media (max-width: 480px) {
+            .card { padding: 24px 18px 20px; }
+            .btn { width: 100%; }
+            .val-uri { max-width: 170px; }
+        }
     </style>
 </head>
 <body>
+    <button type="button" class="theme-btn" onclick="toggleTheme()" title="Ganti Tema Terang / Gelap" aria-label="Toggle Theme">
+        <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+    </button>
+
     <div class="wrap">
         <div class="card">
-            <div class="brand">
-                <span class="dot"></span>
-                <span>Athena Shield</span>
+            {{if athenaLogoURI}}
+            <div class="logo-wrap">
+                <img src="{{athenaLogoURI}}" alt="Athena Shield" class="logo">
+            </div>
+            {{end}}
+            <div>
+                <span class="status-badge">
+                    <span class="dot"></span>
+                    <span>{{if eq .StatusCode 429}}HTTP 429 &middot; Rate Limited{{else}}HTTP 403 &middot; Access Forbidden{{end}}</span>
+                </span>
             </div>
 
-            <h1>{{if eq .StatusCode 429}}429 — Too Many Requests{{else}}403 — Access Forbidden{{end}}</h1>
+            <h1>{{if eq .StatusCode 429}}Permintaan Terlalu Cepat{{else}}Akses Diblokir oleh WAF{{end}}</h1>
             <p class="lead">
                 {{if eq .StatusCode 429}}
-                Frekuensi permintaan melebihi ambang batas keamanan (Rate Limit). Silakan tunggu sebelum mencoba kembali.
+                Frekuensi permintaan Anda melebihi ambang batas keamanan. Silakan tunggu beberapa saat sebelum mencoba kembali.
                 {{else}}
-                Permintaan HTTP Anda diblokir oleh filter keamanan web karena memicu aturan proteksi.
+                Permintaan HTTP Anda ditahan secara otomatis oleh sistem pertahanan <strong>Athena Shield</strong> karena memicu kebijakan keamanan.
                 {{end}}
             </p>
 
             <div class="panel">
                 <div class="panel-head">
-                    <span>Incident Telemetry</span>
+                    <span class="panel-title">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        <span>Incident Telemetry</span>
+                    </span>
                     <button onclick="copyDiagnostics()" id="btnCopyReport" class="link-btn">Salin Laporan</button>
                 </div>
 
@@ -212,7 +324,7 @@
                     {{if .RetryAfter}}
                     <div class="row">
                         <span class="lbl">Retry After</span>
-                        <span class="val" style="color: var(--warn);">{{.RetryAfter}} detik</span>
+                        <span class="val" style="color: var(--orange);">{{.RetryAfter}} detik</span>
                     </div>
                     {{end}}
                     <div class="row">
@@ -225,18 +337,27 @@
                     </div>
                     <div class="row row-sep">
                         <span class="lbl">Incident ID</span>
-                        <button onclick="copyIncidentId()" class="inc-btn" id="incidentIdText">ATH-{{.IncidentID}}</button>
+                        <button onclick="copyIncidentId()" class="inc-btn" id="incidentIdText" title="Klik untuk menyalin Incident ID">
+                            <span>ATH-{{.IncidentID}}</span>
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                        </button>
                     </div>
                 </div>
             </div>
 
             <div class="actions">
-                <button onclick="window.location.reload()" class="btn btn-primary">Muat Ulang</button>
-                <button onclick="copyDiagnostics()" class="btn btn-secondary">Salin Rincian</button>
+                <button onclick="window.location.reload()" class="btn btn-primary">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    <span>Muat Ulang</span>
+                </button>
+                <button onclick="copyDiagnostics()" class="btn btn-secondary">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                    <span>Salin Rincian</span>
+                </button>
             </div>
 
             <div class="foot">
-                <span>Athena Shield v1.0</span>
+                <span class="foot-brand">Protected by Athena Shield v1.0</span>
                 <span>{{.TimestampStr}}</span>
             </div>
         </div>
@@ -245,6 +366,10 @@
     <div id="toast" class="toast"><span id="toastMsg">Tersalin!</span></div>
 
     <script>
+        function toggleTheme() {
+            const isDark = document.documentElement.classList.toggle('dark');
+            localStorage.setItem('athena_theme', isDark ? 'dark' : 'light');
+        }
         function showToast(msg) {
             const toast = document.getElementById('toast');
             document.getElementById('toastMsg').innerText = msg;
