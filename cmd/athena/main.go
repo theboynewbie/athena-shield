@@ -79,13 +79,9 @@ func main() {
 	}
 
 	httpsSrv := &http.Server{
-		Addr:    ":" + cfg.HTTPSPort,
-		Handler: rt,
-		TLSConfig: &tls.Config{
-			GetCertificate: tlsMgr.GetCertificate,
-			MinVersion:     tls.VersionTLS12,
-			NextProtos:     []string{"h2", "http/1.1"},
-		},
+		Addr:              ":" + cfg.HTTPSPort,
+		Handler:           rt,
+		TLSConfig:         tlsMgr.TLSConfig(),
 		ReadHeaderTimeout: 15 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      proxyWriteTimeout,

@@ -24,8 +24,8 @@ services:
       # - /sys:/host/sys:ro
     environment:
       TZ: Asia/Jakarta
-      # Replace with your real email before enabling Let's Encrypt
-      ACME_EMAIL: admin@example.com
+      # Optional: set your real email for Let's Encrypt expiry notices (leave empty to register without email)
+      ACME_EMAIL: ""
       SECRET_KEY: ""
       TRUSTED_PROXIES: ""
       TRUSTED_RANGES: ""

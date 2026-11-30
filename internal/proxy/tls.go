@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/crypto/acme"
 	"golang.org/x/crypto/acme/autocert"
 
 	"github.com/theboynewbie/athena-shield/internal/store"
@@ -34,9 +35,34 @@ type TLSManager struct {
 	diskLECerts map[string]tls.Certificate
 }
 
+func sanitizeACMEEmail(email string) string {
+	e := strings.TrimSpace(email)
+	if e == "" {
+		return ""
+	}
+	at := strings.LastIndexByte(e, '@')
+	if at <= 0 || at >= len(e)-1 {
+		return ""
+	}
+	dom := strings.ToLower(strings.TrimSpace(e[at+1:]))
+	if dom == "example.com" || dom == "example.org" || dom == "example.net" ||
+		strings.HasSuffix(dom, ".example") || strings.HasSuffix(dom, ".local") ||
+		strings.HasSuffix(dom, ".localhost") || strings.HasSuffix(dom, ".invalid") {
+		return ""
+	}
+	return e
+}
+
 func NewTLSManager(dataDir, acmeEmail string) *TLSManager {
 	certsDir := filepath.Join(dataDir, "certs")
 	_ = os.MkdirAll(certsDir, 0o755)
+	autocertDir := filepath.Join(certsDir, "autocert")
+	_ = os.MkdirAll(autocertDir, 0o700)
+
+	cleanEmail := sanitizeACMEEmail(acmeEmail)
+	if strings.TrimSpace(acmeEmail) != "" && cleanEmail == "" {
+		log.Printf("[ATHENA TLS] Ignoring placeholder ACME_EMAIL %q (Let's Encrypt rejects example/local domains); registering without contact email", acmeEmail)
+	}
 
 	tm := &TLSManager{
 		customCerts: make(map[string]tls.Certificate),
@@ -47,8 +73,8 @@ func NewTLSManager(dataDir, acmeEmail string) *TLSManager {
 
 	tm.autocertMgr = &autocert.Manager{
 		Prompt: autocert.AcceptTOS,
-		Cache:  autocert.DirCache(filepath.Join(certsDir, "autocert")),
-		Email:  acmeEmail,
+		Cache:  autocert.DirCache(autocertDir),
+		Email:  cleanEmail,
 		HostPolicy: func(ctx context.Context, host string) error {
 			clean := strings.ToLower(strings.SplitN(host, ":", 2)[0])
 			tm.mu.RLock()
@@ -118,8 +144,19 @@ func (tm *TLSManager) ReloadHosts(hosts []store.ProxyHost) {
 	tm.mu.Unlock()
 }
 
+func (tm *TLSManager) TLSConfig() *tls.Config {
+	return &tls.Config{
+		GetCertificate: tm.GetCertificate,
+		MinVersion:     tls.VersionTLS12,
+		NextProtos:     []string{"h2", "http/1.1", acme.ALPNProto},
+	}
+}
+
 func (tm *TLSManager) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	serverName := strings.ToLower(strings.TrimSpace(hello.ServerName))
+	if serverName == "" {
+		return &tm.fallback, nil
+	}
 	wc := wildcardParent(serverName)
 
 	tm.mu.RLock()

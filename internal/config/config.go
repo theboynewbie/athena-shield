@@ -48,7 +48,7 @@ func Load() Config {
 		HTTPSPort:           getEnv("HTTPS_PORT", "443"),
 		DashboardPort:       getEnv("DASHBOARD_PORT", "1081"),
 		DataDir:             filepath.Clean(dataDir),
-		ACMEEmail:           getEnv("ACME_EMAIL", "admin@example.com"),
+		ACMEEmail:           getEnv("ACME_EMAIL", ""),
 		SecretKey:           getEnv("SECRET_KEY", ""),
 		DefaultAdminUser:    getEnv("DEFAULT_ADMIN_USER", ""),
 		DefaultAdminEmail:   getEnv("DEFAULT_ADMIN_EMAIL", ""),
