@@ -67,7 +67,7 @@ Masuk ke menu **Settings & Backup** di Athena Shield lalu upload file `.json` ha
 | `DASHBOARD_TLS_KEY` | `""` | Path private key `.key` untuk HTTPS Dashboard |
 | `METRICS_TOKEN` | `""` | Bearer token untuk `GET /metrics` (`Authorization: Bearer <token>`) |
 | `EDGE_CACHE_MAX_MB` | `128` | Batas maksimum RAM untuk LRU Edge Cache (dalam MB) |
-| `UPSTREAM_TIMEOUT_SECONDS` | `120` | Batas waktu respons dari backend upstream (detik) |
+| `UPSTREAM_TIMEOUT_SECONDS` | `600` | Batas waktu respons dari backend upstream (detik) |
 | `UPSTREAM_INSECURE_TLS` | `false` | Set `true` hanya jika backend memakai sertifikat self-signed internal |
 
 ---

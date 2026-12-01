@@ -53,7 +53,7 @@ func Load() Config {
 		DefaultAdminUser:    getEnv("DEFAULT_ADMIN_USER", ""),
 		DefaultAdminEmail:   getEnv("DEFAULT_ADMIN_EMAIL", ""),
 		DefaultAdminPass:    getEnv("DEFAULT_ADMIN_PASSWORD", ""),
-		UpstreamTimeoutSec:  getEnvInt("UPSTREAM_TIMEOUT_SECONDS", 120),
+		UpstreamTimeoutSec:  getEnvInt("UPSTREAM_TIMEOUT_SECONDS", 600),
 		RateLimitMaxReq:     getEnvInt("RATE_LIMIT_MAX_REQUESTS", 600),
 		RateLimitWindowSec:  getEnvInt("RATE_LIMIT_WINDOW_SECONDS", 60),
 		LoginLimitMax:       getEnvInt("WP_LOGIN_LIMIT_MAX", 12),

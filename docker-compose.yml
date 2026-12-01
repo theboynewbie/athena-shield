@@ -32,6 +32,7 @@ services:
       GEOIP_DB_PATH: ""
       METRICS_TOKEN: ""
       EDGE_CACHE_MAX_MB: "128"
+      UPSTREAM_TIMEOUT_SECONDS: "600"
       UPSTREAM_INSECURE_TLS: "false"
 
 volumes:
