@@ -253,7 +253,7 @@ func (s *Store) DeleteUser(id int64) error {
 // ---- Proxy Hosts ----
 
 func (s *Store) ListProxyHosts() ([]ProxyHost, error) {
-	rows, err := s.db.Query(`SELECT id, domain_name, target_upstream, host_type, redirect_url, redirect_status_code, preserve_path, ssl_type, ssl_cert, ssl_key, force_https, waf_enabled, waf_mode, rate_limit_enabled, app_profile, block_bad_bots, edge_cache_enabled, is_active, created_at FROM proxy_hosts ORDER BY id DESC`)
+	rows, err := s.db.Query(`SELECT id, domain_name, target_upstream, host_type, redirect_url, redirect_status_code, preserve_path, ssl_type, ssl_cert, ssl_key, force_https, waf_enabled, waf_mode, rate_limit_enabled, app_profile, block_bad_bots, edge_cache_enabled, COALESCE(insecure_upstream_tls,0), is_active, created_at FROM proxy_hosts ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -261,8 +261,8 @@ func (s *Store) ListProxyHosts() ([]ProxyHost, error) {
 	out := make([]ProxyHost, 0)
 	for rows.Next() {
 		var h ProxyHost
-		var pp, fh, we, rl, bbb, ec, act int
-		if err := rows.Scan(&h.ID, &h.DomainName, &h.TargetUpstream, &h.HostType, &h.RedirectURL, &h.RedirectStatusCode, &pp, &h.SSLType, &h.SSLCert, &h.SSLKey, &fh, &we, &h.WAFMode, &rl, &h.AppProfile, &bbb, &ec, &act, &h.CreatedAt); err != nil {
+		var pp, fh, we, rl, bbb, ec, iut, act int
+		if err := rows.Scan(&h.ID, &h.DomainName, &h.TargetUpstream, &h.HostType, &h.RedirectURL, &h.RedirectStatusCode, &pp, &h.SSLType, &h.SSLCert, &h.SSLKey, &fh, &we, &h.WAFMode, &rl, &h.AppProfile, &bbb, &ec, &iut, &act, &h.CreatedAt); err != nil {
 			return nil, err
 		}
 		h.PreservePath = pp == 1
@@ -271,6 +271,7 @@ func (s *Store) ListProxyHosts() ([]ProxyHost, error) {
 		h.RateLimitEnabled = rl == 1
 		h.BlockBadBots = bbb == 1
 		h.EdgeCacheEnabled = ec == 1
+		h.InsecureUpstreamTLS = iut == 1
 		h.IsActive = act == 1
 		h.SSLKey = decryptSecret(s.encKey, h.SSLKey)
 		out = append(out, h)
@@ -280,9 +281,9 @@ func (s *Store) ListProxyHosts() ([]ProxyHost, error) {
 
 func (s *Store) GetProxyHostByID(id int64) (*ProxyHost, error) {
 	var h ProxyHost
-	var pp, fh, we, rl, bbb, ec, act int
-	err := s.db.QueryRow(`SELECT id, domain_name, target_upstream, host_type, redirect_url, redirect_status_code, preserve_path, ssl_type, ssl_cert, ssl_key, force_https, waf_enabled, waf_mode, rate_limit_enabled, app_profile, block_bad_bots, edge_cache_enabled, is_active, created_at FROM proxy_hosts WHERE id = ?`, id).
-		Scan(&h.ID, &h.DomainName, &h.TargetUpstream, &h.HostType, &h.RedirectURL, &h.RedirectStatusCode, &pp, &h.SSLType, &h.SSLCert, &h.SSLKey, &fh, &we, &h.WAFMode, &rl, &h.AppProfile, &bbb, &ec, &act, &h.CreatedAt)
+	var pp, fh, we, rl, bbb, ec, iut, act int
+	err := s.db.QueryRow(`SELECT id, domain_name, target_upstream, host_type, redirect_url, redirect_status_code, preserve_path, ssl_type, ssl_cert, ssl_key, force_https, waf_enabled, waf_mode, rate_limit_enabled, app_profile, block_bad_bots, edge_cache_enabled, COALESCE(insecure_upstream_tls,0), is_active, created_at FROM proxy_hosts WHERE id = ?`, id).
+		Scan(&h.ID, &h.DomainName, &h.TargetUpstream, &h.HostType, &h.RedirectURL, &h.RedirectStatusCode, &pp, &h.SSLType, &h.SSLCert, &h.SSLKey, &fh, &we, &h.WAFMode, &rl, &h.AppProfile, &bbb, &ec, &iut, &act, &h.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -292,6 +293,7 @@ func (s *Store) GetProxyHostByID(id int64) (*ProxyHost, error) {
 	h.RateLimitEnabled = rl == 1
 	h.BlockBadBots = bbb == 1
 	h.EdgeCacheEnabled = ec == 1
+	h.InsecureUpstreamTLS = iut == 1
 	h.IsActive = act == 1
 	h.SSLKey = decryptSecret(s.encKey, h.SSLKey)
 	return &h, nil
@@ -300,11 +302,11 @@ func (s *Store) GetProxyHostByID(id int64) (*ProxyHost, error) {
 func (s *Store) CreateProxyHost(h *ProxyHost) error {
 	encKey := encryptSecret(s.encKey, h.SSLKey)
 	res, err := s.db.Exec(
-		`INSERT INTO proxy_hosts (domain_name, target_upstream, host_type, redirect_url, redirect_status_code, preserve_path, ssl_type, ssl_cert, ssl_key, force_https, waf_enabled, waf_mode, rate_limit_enabled, app_profile, block_bad_bots, edge_cache_enabled, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO proxy_hosts (domain_name, target_upstream, host_type, redirect_url, redirect_status_code, preserve_path, ssl_type, ssl_cert, ssl_key, force_https, waf_enabled, waf_mode, rate_limit_enabled, app_profile, block_bad_bots, edge_cache_enabled, insecure_upstream_tls, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.DomainName, h.TargetUpstream, h.HostType, h.RedirectURL, h.RedirectStatusCode,
 		boolToInt(h.PreservePath), h.SSLType, h.SSLCert, encKey, boolToInt(h.ForceHTTPS),
 		boolToInt(h.WAFEnabled), h.WAFMode, boolToInt(h.RateLimitEnabled), h.AppProfile,
-		boolToInt(h.BlockBadBots), boolToInt(h.EdgeCacheEnabled), boolToInt(h.IsActive), time.Now().UTC(),
+		boolToInt(h.BlockBadBots), boolToInt(h.EdgeCacheEnabled), boolToInt(h.InsecureUpstreamTLS), boolToInt(h.IsActive), time.Now().UTC(),
 	)
 	if err != nil {
 		return err
@@ -318,11 +320,11 @@ func (s *Store) CreateProxyHost(h *ProxyHost) error {
 func (s *Store) UpdateProxyHost(h *ProxyHost) error {
 	encKey := encryptSecret(s.encKey, h.SSLKey)
 	_, err := s.db.Exec(
-		`UPDATE proxy_hosts SET domain_name=?, target_upstream=?, host_type=?, redirect_url=?, redirect_status_code=?, preserve_path=?, ssl_type=?, ssl_cert=?, ssl_key=?, force_https=?, waf_enabled=?, waf_mode=?, rate_limit_enabled=?, app_profile=?, block_bad_bots=?, edge_cache_enabled=?, is_active=? WHERE id=?`,
+		`UPDATE proxy_hosts SET domain_name=?, target_upstream=?, host_type=?, redirect_url=?, redirect_status_code=?, preserve_path=?, ssl_type=?, ssl_cert=?, ssl_key=?, force_https=?, waf_enabled=?, waf_mode=?, rate_limit_enabled=?, app_profile=?, block_bad_bots=?, edge_cache_enabled=?, insecure_upstream_tls=?, is_active=? WHERE id=?`,
 		h.DomainName, h.TargetUpstream, h.HostType, h.RedirectURL, h.RedirectStatusCode,
 		boolToInt(h.PreservePath), h.SSLType, h.SSLCert, encKey, boolToInt(h.ForceHTTPS),
 		boolToInt(h.WAFEnabled), h.WAFMode, boolToInt(h.RateLimitEnabled), h.AppProfile,
-		boolToInt(h.BlockBadBots), boolToInt(h.EdgeCacheEnabled), boolToInt(h.IsActive), h.ID,
+		boolToInt(h.BlockBadBots), boolToInt(h.EdgeCacheEnabled), boolToInt(h.InsecureUpstreamTLS), boolToInt(h.IsActive), h.ID,
 	)
 	if err == nil {
 		s.BumpVersion()
@@ -966,19 +968,19 @@ func (s *Store) ImportBackupTx(hosts []ProxyHost, rules []Rule, ips []IPList, se
 		qErr := tx.QueryRow(`SELECT id FROM proxy_hosts WHERE domain_name = ?`, h.DomainName).Scan(&existingID)
 		if qErr == nil {
 			_, err = tx.Exec(
-				`UPDATE proxy_hosts SET domain_name=?, target_upstream=?, host_type=?, redirect_url=?, redirect_status_code=?, preserve_path=?, ssl_type=?, ssl_cert=?, ssl_key=?, force_https=?, waf_enabled=?, waf_mode=?, rate_limit_enabled=?, app_profile=?, block_bad_bots=?, edge_cache_enabled=?, is_active=? WHERE id=?`,
+				`UPDATE proxy_hosts SET domain_name=?, target_upstream=?, host_type=?, redirect_url=?, redirect_status_code=?, preserve_path=?, ssl_type=?, ssl_cert=?, ssl_key=?, force_https=?, waf_enabled=?, waf_mode=?, rate_limit_enabled=?, app_profile=?, block_bad_bots=?, edge_cache_enabled=?, insecure_upstream_tls=?, is_active=? WHERE id=?`,
 				h.DomainName, h.TargetUpstream, h.HostType, h.RedirectURL, h.RedirectStatusCode,
 				boolToInt(h.PreservePath), h.SSLType, h.SSLCert, encKey, boolToInt(h.ForceHTTPS),
 				boolToInt(h.WAFEnabled), h.WAFMode, boolToInt(h.RateLimitEnabled), h.AppProfile,
-				boolToInt(h.BlockBadBots), boolToInt(h.EdgeCacheEnabled), boolToInt(h.IsActive), existingID,
+				boolToInt(h.BlockBadBots), boolToInt(h.EdgeCacheEnabled), boolToInt(h.InsecureUpstreamTLS), boolToInt(h.IsActive), existingID,
 			)
 		} else {
 			_, err = tx.Exec(
-				`INSERT INTO proxy_hosts (domain_name, target_upstream, host_type, redirect_url, redirect_status_code, preserve_path, ssl_type, ssl_cert, ssl_key, force_https, waf_enabled, waf_mode, rate_limit_enabled, app_profile, block_bad_bots, edge_cache_enabled, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				`INSERT INTO proxy_hosts (domain_name, target_upstream, host_type, redirect_url, redirect_status_code, preserve_path, ssl_type, ssl_cert, ssl_key, force_https, waf_enabled, waf_mode, rate_limit_enabled, app_profile, block_bad_bots, edge_cache_enabled, insecure_upstream_tls, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				h.DomainName, h.TargetUpstream, h.HostType, h.RedirectURL, h.RedirectStatusCode,
 				boolToInt(h.PreservePath), h.SSLType, h.SSLCert, encKey, boolToInt(h.ForceHTTPS),
 				boolToInt(h.WAFEnabled), h.WAFMode, boolToInt(h.RateLimitEnabled), h.AppProfile,
-				boolToInt(h.BlockBadBots), boolToInt(h.EdgeCacheEnabled), boolToInt(h.IsActive), now,
+				boolToInt(h.BlockBadBots), boolToInt(h.EdgeCacheEnabled), boolToInt(h.InsecureUpstreamTLS), boolToInt(h.IsActive), now,
 			)
 		}
 		if err != nil {

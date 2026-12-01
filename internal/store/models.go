@@ -81,8 +81,9 @@ type ProxyHost struct {
 	RateLimitEnabled   bool      `json:"rate_limit_enabled"`
 	AppProfile         string    `json:"app_profile"` // "universal", "wordpress", "slims", "laravel_api"
 	BlockBadBots       bool      `json:"block_bad_bots"`
-	EdgeCacheEnabled   bool      `json:"edge_cache_enabled"`
-	IsActive           bool      `json:"is_active"`
+	EdgeCacheEnabled    bool      `json:"edge_cache_enabled"`
+	InsecureUpstreamTLS bool      `json:"insecure_upstream_tls"`
+	IsActive            bool      `json:"is_active"`
 	CreatedAt          time.Time `json:"created_at"`
 }
 

@@ -170,6 +170,10 @@
                         <input type="text" x-model="form.target_upstream" :required="form.host_type === 'proxy'" placeholder="http://10.10.10.41:80, http://10.10.10.42:80"
                             class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:border-zinc-900 dark:focus:border-zinc-400">
                         <p class="text-[10px] text-zinc-400 mt-1">Pisahkan dengan koma untuk Multi-Upstream Load Balancing &amp; Auto-Failover</p>
+                        <label x-show="(form.target_upstream || '').toLowerCase().includes('https://')" x-cloak class="flex items-start gap-2 mt-2 cursor-pointer">
+                            <input type="checkbox" x-model="form.insecure_upstream_tls" class="w-3.5 h-3.5 mt-0.5 rounded border-zinc-300 text-zinc-900 focus:ring-0">
+                            <span class="text-[11px] text-zinc-600 dark:text-zinc-300">Skip Verifikasi SSL Backend <span class="text-zinc-400">(centang jika backend memakai sertifikat self-signed / IP internal)</span></span>
+                        </label>
                     </div>
 
                     <div x-show="form.host_type === 'redirect'" x-cloak>
@@ -404,6 +408,7 @@ function proxyApp() {
             app_profile: 'universal',
             block_bad_bots: true,
             edge_cache_enabled: false,
+            insecure_upstream_tls: false,
             is_active: true
         },
 
@@ -465,6 +470,7 @@ function proxyApp() {
                 app_profile: 'universal',
                 block_bad_bots: true,
                 edge_cache_enabled: false,
+                insecure_upstream_tls: false,
                 is_active: true
             };
             this.showModal = true;
@@ -487,6 +493,7 @@ function proxyApp() {
                 app_profile: host.app_profile || 'universal',
                 block_bad_bots: host.block_bad_bots !== undefined ? host.block_bad_bots : true,
                 edge_cache_enabled: host.edge_cache_enabled !== undefined ? host.edge_cache_enabled : false,
+                insecure_upstream_tls: host.insecure_upstream_tls === true,
                 is_active: host.is_active !== undefined ? host.is_active : true
             };
             this.certFileName = host.ssl_cert ? 'Sertifikat SSL (Tersimpan)' : '';

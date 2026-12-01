@@ -54,9 +54,10 @@ type Router struct {
 	rl        *ratelimit.RateLimiter
 	edgeCache *cache.EdgeCache
 	notifier  *alert.Notifier
-	tlsMgr    *TLSManager
-	renderer  BlockRenderer
-	transport *http.Transport
+	tlsMgr            *TLSManager
+	renderer          BlockRenderer
+	transport         *http.Transport
+	insecureTransport *http.Transport
 
 	hostsSnap atomic.Pointer[map[string]compiledHost]
 	stopCh    chan struct{}
@@ -93,17 +94,24 @@ func NewRouter(
 		},
 	}
 
+	insecureTr := tr.Clone()
+	insecureTr.TLSClientConfig = &tls.Config{
+		InsecureSkipVerify: true,
+		ClientSessionCache: tls.NewLRUClientSessionCache(256),
+	}
+
 	rt := &Router{
-		cfg:       cfg,
-		store:     s,
-		engine:    eng,
-		rl:        rl,
-		edgeCache: ec,
-		notifier:  n,
-		tlsMgr:    tm,
-		renderer:  renderer,
-		transport: tr,
-		stopCh:    make(chan struct{}),
+		cfg:               cfg,
+		store:             s,
+		engine:            eng,
+		rl:                rl,
+		edgeCache:         ec,
+		notifier:          n,
+		tlsMgr:            tm,
+		renderer:          renderer,
+		transport:         tr,
+		insecureTransport: insecureTr,
+		stopCh:            make(chan struct{}),
 	}
 	rt.Reload()
 	go rt.healthCheckLoop()
@@ -439,8 +447,13 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fwdPort = "443"
 	}
 
+	activeTransport := rt.transport
+	if rt.cfg.UpstreamInsecureTLS || host.InsecureUpstreamTLS {
+		activeTransport = rt.insecureTransport
+	}
+
 	rp := &httputil.ReverseProxy{
-		Transport:     rt.transport,
+		Transport:     activeTransport,
 		FlushInterval: flushInterval,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(targetURL)

@@ -164,6 +164,7 @@ func (s *Store) migrate() error {
 			app_profile TEXT NOT NULL DEFAULT 'universal',
 			block_bad_bots INTEGER NOT NULL DEFAULT 1,
 			edge_cache_enabled INTEGER NOT NULL DEFAULT 0,
+			insecure_upstream_tls INTEGER NOT NULL DEFAULT 0,
 			is_active INTEGER NOT NULL DEFAULT 1,
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 		);`,
@@ -204,6 +205,7 @@ func (s *Store) migrate() error {
 		`ALTER TABLE users ADD COLUMN totp_secret TEXT DEFAULT ''`,
 		`ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE proxy_hosts ADD COLUMN insecure_upstream_tls INTEGER NOT NULL DEFAULT 0`,
 	}
 	for _, q := range alterStmts {
 		_, _ = s.db.Exec(q)

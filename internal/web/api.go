@@ -101,8 +101,9 @@ func (sv *Server) apiCreateProxyHost(w http.ResponseWriter, r *http.Request, use
 		WAFMode            *string `json:"waf_mode"`
 		RateLimitEnabled   *bool   `json:"rate_limit_enabled"`
 		AppProfile         string  `json:"app_profile"`
-		BlockBadBots       *bool   `json:"block_bad_bots"`
-		EdgeCacheEnabled   bool    `json:"edge_cache_enabled"`
+		BlockBadBots        *bool   `json:"block_bad_bots"`
+		EdgeCacheEnabled    bool    `json:"edge_cache_enabled"`
+		InsecureUpstreamTLS bool    `json:"insecure_upstream_tls"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeDetailError(w, 400, "Invalid JSON payload")
@@ -185,9 +186,10 @@ func (sv *Server) apiCreateProxyHost(w http.ResponseWriter, r *http.Request, use
 		WAFMode:            wafMode,
 		RateLimitEnabled:   rlEnabled,
 		AppProfile:         prof,
-		BlockBadBots:       in.BlockBadBots == nil || *in.BlockBadBots,
-		EdgeCacheEnabled:   in.EdgeCacheEnabled,
-		IsActive:           true,
+		BlockBadBots:        in.BlockBadBots == nil || *in.BlockBadBots,
+		EdgeCacheEnabled:    in.EdgeCacheEnabled,
+		InsecureUpstreamTLS: in.InsecureUpstreamTLS,
+		IsActive:            true,
 	}
 	if err := sv.store.CreateProxyHost(h); err != nil {
 		writeDetailError(w, 400, fmt.Sprintf("Domain '%s' sudah terdaftar atau gagal disimpan.", dom))
@@ -264,6 +266,9 @@ func (sv *Server) apiUpdateProxyHost(w http.ResponseWriter, r *http.Request, use
 	}
 	if v, ok := in["edge_cache_enabled"].(bool); ok {
 		h.EdgeCacheEnabled = v
+	}
+	if v, ok := in["insecure_upstream_tls"].(bool); ok {
+		h.InsecureUpstreamTLS = v
 	}
 	if v, ok := in["is_active"].(bool); ok {
 		h.IsActive = v
@@ -1071,26 +1076,28 @@ func (sv *Server) apiBackupImport(w http.ResponseWriter, r *http.Request, user *
 		fh := getBoolMap(h, "force_https", true)
 		bbb := getBoolMap(h, "block_bad_bots", true)
 		ec := getBoolMap(h, "edge_cache_enabled", false)
+		iut := getBoolMap(h, "insecure_upstream_tls", false)
 		act := getBoolMap(h, "is_active", true)
 
 		hosts = append(hosts, store.ProxyHost{
-			DomainName:         dom,
-			TargetUpstream:     up,
-			HostType:           ht,
-			RedirectURL:        redir,
-			RedirectStatusCode: rsc,
-			PreservePath:       pp,
-			SSLType:            sslT,
-			SSLCert:            cert,
-			SSLKey:             key,
-			ForceHTTPS:         fh,
-			WAFEnabled:         wmode != "bypass",
-			WAFMode:            wmode,
-			RateLimitEnabled:   wmode == "active",
-			AppProfile:         prof,
-			BlockBadBots:       bbb,
-			EdgeCacheEnabled:   ec,
-			IsActive:           act,
+			DomainName:          dom,
+			TargetUpstream:      up,
+			HostType:            ht,
+			RedirectURL:         redir,
+			RedirectStatusCode:  rsc,
+			PreservePath:        pp,
+			SSLType:             sslT,
+			SSLCert:             cert,
+			SSLKey:              key,
+			ForceHTTPS:          fh,
+			WAFEnabled:          wmode != "bypass",
+			WAFMode:             wmode,
+			RateLimitEnabled:    wmode == "active",
+			AppProfile:          prof,
+			BlockBadBots:        bbb,
+			EdgeCacheEnabled:    ec,
+			InsecureUpstreamTLS: iut,
+			IsActive:            act,
 		})
 	}
 
