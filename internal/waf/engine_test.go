@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/theboynewbie/athena-shield/internal/config"
 	"github.com/theboynewbie/athena-shield/internal/ratelimit"
@@ -395,5 +396,27 @@ func TestSprintBWAFBypassFixes(t *testing.T) {
 	decCurlPL3 := eng.Inspect(reqCurl, host, nil)
 	if decCurlPL3.AnomalyScore < 3 || len(decCurlPL3.MatchedRules) == 0 {
 		t.Fatalf("expected curl/ to be scored at PL3, got %+v", decCurlPL3)
+	}
+}
+
+func TestWPCodeAdminSnippetExemption(t *testing.T) {
+	eng, _, _ := setupTestEngine(t)
+	host := &store.ProxyHost{DomainName: "pasca.unej.ac.id", TargetUpstream: "http://127.0.0.1:80", WAFEnabled: true, WAFMode: "active", AppProfile: "wordpress", IsActive: true}
+
+	cookieVal := "wordpress_logged_in_abc=admin%7C1799999999%7Ctok%7Csig"
+	eng.adminCacheMu.Lock()
+	eng.adminCache[cookieVal+"|pasca.unej.ac.id"] = adminCacheEntry{
+		ok:        true,
+		expiresAt: time.Now().Add(time.Minute),
+	}
+	eng.adminCacheMu.Unlock()
+
+	phpSnippet := []byte("action=wpcode_save_snippet&code=SELECT * FROM wp_posts; <script>console.log(1)</script> include('../wp-config.php');")
+	req := makeReq("POST", "https://pasca.unej.ac.id/wp-admin/admin.php?page=wpcode-snippet-manager&snippet_id=12", "", phpSnippet, "application/x-www-form-urlencoded")
+	req.Host = "pasca.unej.ac.id"
+	req.Header.Set("Cookie", cookieVal)
+
+	if dec := eng.Inspect(req, host, phpSnippet); dec.Blocked {
+		t.Fatalf("expected verified WPCode admin PHP snippet save to pass, got %+v", dec)
 	}
 }

@@ -67,9 +67,10 @@ var (
 		"/wp-admin/options.php":         true,
 	}
 	adminExemptCategories = map[string]bool{
-		"sqli":   true,
-		"xss":    true,
-		"custom": true,
+		"sqli":           true,
+		"xss":            true,
+		"custom":         true,
+		"path_traversal": true,
 	}
 	universalSensitiveFiles = []string{
 		"wp-config.php", "wp-config.bak", "wp-config.old", "debug.log",
@@ -123,18 +124,19 @@ type Decision struct {
 }
 
 type Engine struct {
-	cfg         config.Config
-	store       *store.Store
-	rateLimiter *ratelimit.RateLimiter
-	snap        atomic.Pointer[snapshot]
-	secret      []byte
+	cfg                 config.Config
+	store               *store.Store
+	rateLimiter         *ratelimit.RateLimiter
+	snap                atomic.Pointer[snapshot]
+	secret              []byte
 
-	adminCacheMu sync.Mutex
-	adminCache   map[string]adminCacheEntry
-	verifyClient *http.Client
-	verifySem    chan struct{}
-	verifyRateMu sync.Mutex
-	verifyRate   map[string][]time.Time
+	adminCacheMu        sync.Mutex
+	adminCache          map[string]adminCacheEntry
+	verifyClient        *http.Client
+	verifyClientInsecure *http.Client
+	verifySem           chan struct{}
+	verifyRateMu        sync.Mutex
+	verifyRate          map[string][]time.Time
 }
 
 type adminCacheEntry struct {
@@ -162,6 +164,15 @@ func NewEngine(cfg config.Config, s *store.Store, rl *ratelimit.RateLimiter) *En
 			Timeout: 5 * time.Second,
 			Transport: &http.Transport{
 				TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.UpstreamInsecureTLS},
+			},
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		verifyClientInsecure: &http.Client{
+			Timeout: 5 * time.Second,
+			Transport: &http.Transport{
+				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
 			},
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				return http.ErrUseLastResponse
@@ -876,16 +887,24 @@ func (e *Engine) verifyWPAdminSession(r *http.Request, host *store.ProxyHost) bo
 		return false
 	}
 
-	upstream := strings.TrimRight(host.TargetUpstream, "/") + "/wp-admin/options-general.php"
+	baseUpstream := strings.TrimSpace(strings.SplitN(host.TargetUpstream, ",", 2)[0])
+	upstream := strings.TrimRight(baseUpstream, "/") + "/wp-admin/options-general.php"
 	req, err := http.NewRequest(http.MethodGet, upstream, nil)
 	ok := false
 	if err == nil {
+		if reqHost != "" {
+			req.Host = reqHost
+			req.Header.Set("Host", reqHost)
+			req.Header.Set("X-Forwarded-Host", reqHost)
+		}
 		req.Header.Set("Cookie", cookieHdr)
-		req.Header.Set("Host", reqHost)
 		req.Header.Set("X-Forwarded-Proto", "https")
-		req.Header.Set("X-Forwarded-Host", reqHost)
 		req.Header.Set("User-Agent", "Athena-Shield-SessionCheck")
-		if resp, err := e.verifyClient.Do(req); err == nil {
+		client := e.verifyClient
+		if host.InsecureUpstreamTLS && e.verifyClientInsecure != nil {
+			client = e.verifyClientInsecure
+		}
+		if resp, err := client.Do(req); err == nil {
 			_ = resp.Body.Close()
 			ok = resp.StatusCode == http.StatusOK
 		}
