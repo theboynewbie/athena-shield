@@ -722,7 +722,14 @@ func (s *Store) QueryLogs(f LogFilter) (LogPageResult, error) {
 
 func (s *Store) ClearLogs() error {
 	_, err := s.db.Exec(`DELETE FROM waf_logs`)
+	s.invalidateStatsCache()
 	return err
+}
+
+func (s *Store) invalidateStatsCache() {
+	s.statsMu.Lock()
+	s.statsCacheTime = time.Time{}
+	s.statsMu.Unlock()
 }
 
 type AttackerStat struct {
@@ -744,6 +751,14 @@ type ChartData struct {
 }
 
 func (s *Store) GetStats() (total, blocked, allowed, activeRules int64, attackers []AttackerStat, breakdown []BreakdownStat, chart ChartData) {
+	s.statsMu.Lock()
+	if !s.statsCacheTime.IsZero() && time.Since(s.statsCacheTime) < 3*time.Second {
+		c := s.statsCache
+		s.statsMu.Unlock()
+		return c.total, c.blocked, c.allowed, c.activeRules, c.attackers, c.breakdown, c.chart
+	}
+	s.statsMu.Unlock()
+
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM waf_logs`).Scan(&total)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM waf_logs WHERE is_blocked = 1`).Scan(&blocked)
 	allowed = total - blocked
@@ -806,6 +821,18 @@ func (s *Store) GetStats() (total, blocked, allowed, activeRules int64, attacker
 		rows.Close()
 	}
 	chart = ChartData{Labels: labels, Clean: clean, Blocked: blk}
+	s.statsMu.Lock()
+	s.statsCache = statsSnapshot{
+		total:       total,
+		blocked:     blocked,
+		allowed:     allowed,
+		activeRules: activeRules,
+		attackers:   attackers,
+		breakdown:   breakdown,
+		chart:       chart,
+	}
+	s.statsCacheTime = time.Now()
+	s.statsMu.Unlock()
 	return
 }
 
@@ -918,6 +945,9 @@ func (s *Store) PruneExpiredLogs() (int64, int64) {
 		da, _ = resAttack.RowsAffected()
 	}
 	_, _ = s.db.Exec(`PRAGMA wal_checkpoint(PASSIVE)`)
+	if dc > 0 || da > 0 {
+		s.invalidateStatsCache()
+	}
 	return dc, da
 }
 

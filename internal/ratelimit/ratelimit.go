@@ -2,11 +2,13 @@ package ratelimit
 
 import (
 	"fmt"
+	"hash/fnv"
 	"net"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/theboynewbie/athena-shield/internal/alert"
@@ -14,6 +16,8 @@ import (
 	"github.com/theboynewbie/athena-shield/internal/geoip"
 	"github.com/theboynewbie/athena-shield/internal/store"
 )
+
+const numRLShards = 32
 
 var multiSlashRe = regexp.MustCompile(`/+`)
 
@@ -25,6 +29,12 @@ func normalizeIPKey(ipStr string) string {
 	return s
 }
 
+func shardIndex(key string) int {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(key))
+	return int(h.Sum32() % numRLShards)
+}
+
 type TempBanInfo struct {
 	IP               string `json:"ip"`
 	Type             string `json:"type"`
@@ -32,11 +42,7 @@ type TempBanInfo struct {
 	RemainingStr     string `json:"remaining_str"`
 }
 
-type RateLimiter struct {
-	cfg      config.Config
-	store    *store.Store
-	notifier *alert.Notifier
-
+type rlShard struct {
 	mu           sync.Mutex
 	requests     map[string][]float64
 	loginReqs    map[string][]float64
@@ -44,28 +50,42 @@ type RateLimiter struct {
 	endpointReqs map[string][]float64
 	violations   map[string][]float64
 	tempBanned   map[string]float64
-	apiMaxPerMin int
 	lastCleanup  float64
 }
 
+type RateLimiter struct {
+	cfg          config.Config
+	store        *store.Store
+	notifier     *alert.Notifier
+	apiMaxPerMin atomic.Int64
+	shards       [numRLShards]rlShard
+}
+
 func New(cfg config.Config, s *store.Store, n *alert.Notifier) *RateLimiter {
+	now := float64(time.Now().Unix())
 	rl := &RateLimiter{
-		cfg:          cfg,
-		store:        s,
-		notifier:     n,
-		requests:     make(map[string][]float64),
-		loginReqs:    make(map[string][]float64),
-		loginHourly:  make(map[string][]float64),
-		endpointReqs: make(map[string][]float64),
-		violations:   make(map[string][]float64),
-		tempBanned:   make(map[string]float64),
-		apiMaxPerMin: 30,
-		lastCleanup:  float64(time.Now().Unix()),
+		cfg:      cfg,
+		store:    s,
+		notifier: n,
+	}
+	rl.apiMaxPerMin.Store(30)
+	for i := range rl.shards {
+		rl.shards[i] = rlShard{
+			requests:     make(map[string][]float64),
+			loginReqs:    make(map[string][]float64),
+			loginHourly:  make(map[string][]float64),
+			endpointReqs: make(map[string][]float64),
+			violations:   make(map[string][]float64),
+			tempBanned:   make(map[string]float64),
+			lastCleanup:  now,
+		}
 	}
 	if s != nil {
-		if bans, err := s.ActiveAutoBans(float64(time.Now().Unix())); err == nil {
+		if bans, err := s.ActiveAutoBans(now); err == nil {
 			for _, b := range bans {
-				rl.tempBanned[b.IPAddress] = b.ExpiresAt
+				key := normalizeIPKey(b.IPAddress)
+				sh := &rl.shards[shardIndex(key)]
+				sh.tempBanned[key] = b.ExpiresAt
 			}
 		}
 		rl.Reload()
@@ -87,74 +107,75 @@ func (rl *RateLimiter) Reload() {
 		}
 		limit = v
 	}
-	rl.mu.Lock()
-	rl.apiMaxPerMin = limit
-	rl.mu.Unlock()
+	rl.apiMaxPerMin.Store(int64(limit))
 }
 
-func (rl *RateLimiter) cleanup(now float64) {
-	if now-rl.lastCleanup < 300 {
+func (sh *rlShard) cleanup(now float64, windowSec int) {
+	if now-sh.lastCleanup < 300 {
 		return
 	}
-	cutGen := now - float64(rl.cfg.RateLimitWindowSec)
-	for ip, list := range rl.requests {
-		kept := filterAfter(list, cutGen)
+	cutGen := now - float64(windowSec)
+	for ip, list := range sh.requests {
+		kept := filterAfterInPlace(list, cutGen)
 		if len(kept) == 0 {
-			delete(rl.requests, ip)
+			delete(sh.requests, ip)
 		} else {
-			rl.requests[ip] = kept
+			sh.requests[ip] = kept
 		}
 	}
 	cutLogin := now - 60
-	for ip, list := range rl.loginReqs {
-		kept := filterAfter(list, cutLogin)
+	for ip, list := range sh.loginReqs {
+		kept := filterAfterInPlace(list, cutLogin)
 		if len(kept) == 0 {
-			delete(rl.loginReqs, ip)
+			delete(sh.loginReqs, ip)
 		} else {
-			rl.loginReqs[ip] = kept
+			sh.loginReqs[ip] = kept
 		}
 	}
 	cutHr := now - 3600
-	for ip, list := range rl.loginHourly {
-		kept := filterAfter(list, cutHr)
+	for ip, list := range sh.loginHourly {
+		kept := filterAfterInPlace(list, cutHr)
 		if len(kept) == 0 {
-			delete(rl.loginHourly, ip)
+			delete(sh.loginHourly, ip)
 		} else {
-			rl.loginHourly[ip] = kept
+			sh.loginHourly[ip] = kept
 		}
 	}
-	for k, list := range rl.endpointReqs {
-		kept := filterAfter(list, cutLogin)
+	for k, list := range sh.endpointReqs {
+		kept := filterAfterInPlace(list, cutLogin)
 		if len(kept) == 0 {
-			delete(rl.endpointReqs, k)
+			delete(sh.endpointReqs, k)
 		} else {
-			rl.endpointReqs[k] = kept
+			sh.endpointReqs[k] = kept
 		}
 	}
-	for ip, exp := range rl.tempBanned {
+	for ip, exp := range sh.tempBanned {
 		if now >= exp {
-			delete(rl.tempBanned, ip)
+			delete(sh.tempBanned, ip)
 		}
 	}
-	rl.lastCleanup = now
+	sh.lastCleanup = now
 }
 
-func filterAfter(list []float64, cutoff float64) []float64 {
-	var out []float64
+// filterAfterInPlace compacts timestamps > cutoff without allocating a new backing array.
+func filterAfterInPlace(list []float64, cutoff float64) []float64 {
+	n := 0
 	for _, t := range list {
 		if t > cutoff {
-			out = append(out, t)
+			list[n] = t
+			n++
 		}
 	}
-	return out
+	return list[:n]
 }
 
 func (rl *RateLimiter) IsTempBanned(ip string) (bool, int) {
 	key := normalizeIPKey(ip)
+	sh := &rl.shards[shardIndex(key)]
 	now := float64(time.Now().Unix())
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-	if exp, ok := rl.tempBanned[key]; ok {
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if exp, ok := sh.tempBanned[key]; ok {
 		if now < exp {
 			rem := int(exp - now)
 			if rem < 1 {
@@ -165,23 +186,24 @@ func (rl *RateLimiter) IsTempBanned(ip string) (bool, int) {
 			}
 			return true, rem
 		}
-		delete(rl.tempBanned, key)
+		delete(sh.tempBanned, key)
 	}
 	return false, 0
 }
 
 func (rl *RateLimiter) RecordAttackViolation(ip string) {
 	key := normalizeIPKey(ip)
+	sh := &rl.shards[shardIndex(key)]
 	now := float64(time.Now().Unix())
-	rl.mu.Lock()
-	rl.cleanup(now)
-	if exp, ok := rl.tempBanned[key]; ok && now < exp {
-		rl.mu.Unlock()
+	sh.mu.Lock()
+	sh.cleanup(now, rl.cfg.RateLimitWindowSec)
+	if exp, ok := sh.tempBanned[key]; ok && now < exp {
+		sh.mu.Unlock()
 		return
 	}
-	list := filterAfter(rl.violations[key], now-float64(rl.cfg.AutoBanWindowSec))
+	list := filterAfterInPlace(sh.violations[key], now-float64(rl.cfg.AutoBanWindowSec))
 	list = append(list, now)
-	rl.violations[key] = list
+	sh.violations[key] = list
 
 	threshold := rl.cfg.AutoBanThreshold
 	if geoip.IsTrustedRange(ip) {
@@ -191,9 +213,9 @@ func (rl *RateLimiter) RecordAttackViolation(ip string) {
 	var exp float64
 	if triggered {
 		exp = now + float64(rl.cfg.AutoBanDurationSec)
-		rl.tempBanned[key] = exp
+		sh.tempBanned[key] = exp
 	}
-	rl.mu.Unlock()
+	sh.mu.Unlock()
 
 	if triggered {
 		reason := fmt.Sprintf("Exceeded %d security violations/hr", threshold)
@@ -208,26 +230,27 @@ func (rl *RateLimiter) RecordAttackViolation(ip string) {
 
 func (rl *RateLimiter) UnbanIP(ip string) bool {
 	key := normalizeIPKey(ip)
-	rl.mu.Lock()
+	sh := &rl.shards[shardIndex(key)]
+	sh.mu.Lock()
 	unbanned := false
-	if _, ok := rl.tempBanned[key]; ok {
-		delete(rl.tempBanned, key)
+	if _, ok := sh.tempBanned[key]; ok {
+		delete(sh.tempBanned, key)
 		unbanned = true
 	}
-	if _, ok := rl.violations[key]; ok {
-		delete(rl.violations, key)
+	if _, ok := sh.violations[key]; ok {
+		delete(sh.violations, key)
 		unbanned = true
 	}
-	delete(rl.loginReqs, key)
-	delete(rl.loginHourly, key)
-	delete(rl.requests, key)
+	delete(sh.loginReqs, key)
+	delete(sh.loginHourly, key)
+	delete(sh.requests, key)
 	prefix := key + "|"
-	for k := range rl.endpointReqs {
+	for k := range sh.endpointReqs {
 		if strings.HasPrefix(k, prefix) {
-			delete(rl.endpointReqs, k)
+			delete(sh.endpointReqs, k)
 		}
 	}
-	rl.mu.Unlock()
+	sh.mu.Unlock()
 
 	if rl.store != nil && (rl.store.DeleteAutoBan(key) || (key != ip && rl.store.DeleteAutoBan(ip))) {
 		unbanned = true
@@ -237,30 +260,34 @@ func (rl *RateLimiter) UnbanIP(ip string) bool {
 
 func (rl *RateLimiter) ActiveTempBans() []TempBanInfo {
 	now := float64(time.Now().Unix())
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
 	var out []TempBanInfo
-	for ip, exp := range rl.tempBanned {
-		if exp > now {
-			rem := int(exp - now)
-			out = append(out, TempBanInfo{
-				IP:               ip,
-				Type:             "Auto-Ban Jail",
-				RemainingSeconds: rem,
-				RemainingStr:     store.FormatDurationRemaining(rem),
-			})
+	for i := range rl.shards {
+		sh := &rl.shards[i]
+		sh.mu.Lock()
+		for ip, exp := range sh.tempBanned {
+			if exp > now {
+				rem := int(exp - now)
+				out = append(out, TempBanInfo{
+					IP:               ip,
+					Type:             "Auto-Ban Jail",
+					RemainingSeconds: rem,
+					RemainingStr:     store.FormatDurationRemaining(rem),
+				})
+			}
 		}
+		sh.mu.Unlock()
 	}
 	return out
 }
 
 func (rl *RateLimiter) IsRateLimited(ip, path, method, query string) (bool, string, int) {
 	key := normalizeIPKey(ip)
+	sh := &rl.shards[shardIndex(key)]
 	now := float64(time.Now().Unix())
-	rl.mu.Lock()
-	rl.cleanup(now)
+	sh.mu.Lock()
+	sh.cleanup(now, rl.cfg.RateLimitWindowSec)
 
-	if exp, ok := rl.tempBanned[key]; ok {
+	if exp, ok := sh.tempBanned[key]; ok {
 		if now < exp {
 			rem := int(exp - now)
 			if rem < 1 {
@@ -270,10 +297,10 @@ func (rl *RateLimiter) IsRateLimited(ip, path, method, query string) (bool, stri
 			if retry > 3600 {
 				retry = 3600
 			}
-			rl.mu.Unlock()
+			sh.mu.Unlock()
 			return true, fmt.Sprintf("Auto-Banned: Too many violations/bruteforce (Jail remaining: %ds)", rem), retry
 		}
-		delete(rl.tempBanned, key)
+		delete(sh.tempBanned, key)
 	}
 
 	pathLower := strings.TrimRight(multiSlashRe.ReplaceAllString(strings.ToLower(path), "/"), "/")
@@ -293,53 +320,53 @@ func (rl *RateLimiter) IsRateLimited(ip, path, method, query string) (bool, stri
 		strings.Contains(pathLower, "xmlrpc.php")
 
 	if isAuthPost {
-		rl.loginReqs[key] = filterAfter(rl.loginReqs[key], now-60)
-		rl.loginHourly[key] = filterAfter(rl.loginHourly[key], now-3600)
-		if len(rl.loginReqs[key]) >= rl.cfg.LoginLimitMax {
-			rl.mu.Unlock()
+		sh.loginReqs[key] = filterAfterInPlace(sh.loginReqs[key], now-60)
+		sh.loginHourly[key] = filterAfterInPlace(sh.loginHourly[key], now-3600)
+		if len(sh.loginReqs[key]) >= rl.cfg.LoginLimitMax {
+			sh.mu.Unlock()
 			rl.RecordAttackViolation(ip)
 			return true, fmt.Sprintf("Brute Force Shield: Max %d auth attempts/min exceeded on %s", rl.cfg.LoginLimitMax, path), 60
 		}
-		if len(rl.loginHourly[key]) >= rl.cfg.LoginHourlyMax {
+		if len(sh.loginHourly[key]) >= rl.cfg.LoginHourlyMax {
 			exp := now + float64(rl.cfg.AutoBanDurationSec)
-			rl.tempBanned[key] = exp
-			rl.mu.Unlock()
+			sh.tempBanned[key] = exp
+			sh.mu.Unlock()
 			if rl.store != nil {
 				rl.store.UpsertAutoBan(key, exp, fmt.Sprintf("Exceeded %d auth attempts/hr on %s", rl.cfg.LoginHourlyMax, path))
 			}
 			return true, fmt.Sprintf("Brute Force Shield: Max %d auth attempts/hour exceeded (Auto-Banned)", rl.cfg.LoginHourlyMax), 3600
 		}
-		rl.loginReqs[key] = append(rl.loginReqs[key], now)
-		rl.loginHourly[key] = append(rl.loginHourly[key], now)
+		sh.loginReqs[key] = append(sh.loginReqs[key], now)
+		sh.loginHourly[key] = append(sh.loginHourly[key], now)
 	}
 
 	if strings.HasPrefix(pathLower, "/api/") {
 		epKey := key + "|" + pathLower
-		rl.endpointReqs[epKey] = filterAfter(rl.endpointReqs[epKey], now-60)
-		epLimit := rl.apiMaxPerMin
+		sh.endpointReqs[epKey] = filterAfterInPlace(sh.endpointReqs[epKey], now-60)
+		epLimit := int(rl.apiMaxPerMin.Load())
 		if epLimit < 5 {
 			epLimit = 30
 		}
 		if geoip.IsTrustedRange(ip) {
 			epLimit *= 2
 		}
-		if len(rl.endpointReqs[epKey]) >= epLimit {
-			rl.mu.Unlock()
+		if len(sh.endpointReqs[epKey]) >= epLimit {
+			sh.mu.Unlock()
 			return true, fmt.Sprintf("Adaptive API Rate Limit: Exceeded %d req/min on %s", epLimit, pathLower), 60
 		}
-		rl.endpointReqs[epKey] = append(rl.endpointReqs[epKey], now)
+		sh.endpointReqs[epKey] = append(sh.endpointReqs[epKey], now)
 	}
 
 	maxReq := rl.cfg.RateLimitMaxReq
 	if geoip.IsTrustedRange(ip) {
 		maxReq *= 2
 	}
-	rl.requests[key] = filterAfter(rl.requests[key], now-float64(rl.cfg.RateLimitWindowSec))
-	if len(rl.requests[key]) >= maxReq {
-		rl.mu.Unlock()
+	sh.requests[key] = filterAfterInPlace(sh.requests[key], now-float64(rl.cfg.RateLimitWindowSec))
+	if len(sh.requests[key]) >= maxReq {
+		sh.mu.Unlock()
 		return true, fmt.Sprintf("DDoS/Flood Protection: Exceeded %d req/%ds", maxReq, rl.cfg.RateLimitWindowSec), rl.cfg.RateLimitWindowSec
 	}
-	rl.requests[key] = append(rl.requests[key], now)
-	rl.mu.Unlock()
+	sh.requests[key] = append(sh.requests[key], now)
+	sh.mu.Unlock()
 	return false, "", 0
 }

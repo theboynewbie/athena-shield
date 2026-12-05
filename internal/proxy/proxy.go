@@ -59,9 +59,10 @@ type Router struct {
 	transport         *http.Transport
 	insecureTransport *http.Transport
 
-	hostsSnap atomic.Pointer[map[string]compiledHost]
-	stopCh    chan struct{}
-	stopOnce  sync.Once
+	hostsSnap  atomic.Pointer[map[string]compiledHost]
+	bodyBufSem chan struct{}
+	stopCh     chan struct{}
+	stopOnce   sync.Once
 }
 
 func NewRouter(
@@ -111,6 +112,7 @@ func NewRouter(
 		renderer:          renderer,
 		transport:         tr,
 		insecureTransport: insecureTr,
+		bodyBufSem:        make(chan struct{}, 64),
 		stopCh:            make(chan struct{}),
 	}
 	rt.Reload()
@@ -312,6 +314,19 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var bodyBytes []byte
 	hasBodyPayload := r.ContentLength > 0 || len(r.TransferEncoding) > 0 || (r.ContentLength != 0 && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions)
 	if r.Body != nil && hasBodyPayload {
+		needSem := rt.bodyBufSem != nil && (r.ContentLength < 0 || r.ContentLength > 64*1024)
+		if needSem {
+			select {
+			case rt.bodyBufSem <- struct{}{}:
+				defer func() { <-rt.bodyBufSem }()
+			case <-r.Context().Done():
+				return
+			case <-time.After(3 * time.Second):
+				w.Header().Set("Retry-After", "5")
+				http.Error(w, "Athena Shield: Server busy processing concurrent uploads", http.StatusServiceUnavailable)
+				return
+			}
+		}
 		maxInspect := int64(rt.cfg.MaxNonMultipartBody + 1)
 		if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/form-data") {
 			maxInspect = int64(rt.cfg.MaxInspectBodyBytes)
@@ -467,6 +482,16 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			pr.Out.Header.Set("X-Forwarded-Port", fwdPort)
 			if isHTTPS {
 				pr.Out.Header.Set("X-Forwarded-SSL", "on")
+			}
+			// Prevent Brotli/zstd responses from bypassing Response DLP by restricting upstream encoding to gzip
+			if dec.Mode != "bypass" && !isStreaming {
+				if ae := strings.ToLower(pr.In.Header.Get("Accept-Encoding")); strings.Contains(ae, "br") || strings.Contains(ae, "zstd") {
+					if strings.Contains(ae, "gzip") {
+						pr.Out.Header.Set("Accept-Encoding", "gzip")
+					} else {
+						pr.Out.Header.Del("Accept-Encoding")
+					}
+				}
 			}
 			if isWebSocket {
 				pr.Out.Header.Set("Upgrade", pr.In.Header.Get("Upgrade"))

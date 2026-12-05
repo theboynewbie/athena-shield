@@ -22,10 +22,24 @@ type Store struct {
 	encKey  []byte
 	version atomic.Int64
 
+	statsMu        sync.Mutex
+	statsCacheTime time.Time
+	statsCache     statsSnapshot
+
 	logCh   chan Log
 	stopCh  chan struct{}
 	wg      sync.WaitGroup
 	onEvent func() // optional callback when rules/hosts change
+}
+
+type statsSnapshot struct {
+	total       int64
+	blocked     int64
+	allowed     int64
+	activeRules int64
+	attackers   []AttackerStat
+	breakdown   []BreakdownStat
+	chart       ChartData
 }
 
 func Open(dataDir, adminUser, adminEmail, adminPass string) (*Store, error) {
