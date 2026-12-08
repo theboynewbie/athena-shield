@@ -161,13 +161,13 @@
                         <label class="block text-zinc-700 dark:text-zinc-300 font-medium mb-1.5">
                             <span x-text="form.host_type === 'redirect' ? 'Source Domain' : 'Domain Name'"></span>
                         </label>
-                        <input type="text" x-model="form.domain_name" required :placeholder="form.host_type === 'redirect' ? 'lp2m.unej.ac.id' : 'example.com'"
+                        <input type="text" x-model="form.domain_name" required :placeholder="form.host_type === 'redirect' ? 'old.example.com' : 'example.com'"
                             class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:border-zinc-900 dark:focus:border-zinc-400">
                     </div>
 
                     <div x-show="form.host_type === 'proxy'">
                         <label class="block text-zinc-700 dark:text-zinc-300 font-medium mb-1.5">Target Upstream</label>
-                        <input type="text" x-model="form.target_upstream" :required="form.host_type === 'proxy'" placeholder="http://10.10.10.41:80, http://10.10.10.42:80"
+                        <input type="text" x-model="form.target_upstream" :required="form.host_type === 'proxy'" placeholder="http://10.0.0.10:80"
                             class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:border-zinc-900 dark:focus:border-zinc-400">
                         <p class="text-[10px] text-zinc-400 mt-1">Pisahkan dengan koma untuk Multi-Upstream Load Balancing &amp; Auto-Failover</p>
                         <label x-show="(form.target_upstream || '').toLowerCase().includes('https://')" x-cloak class="flex items-start gap-2 mt-2 cursor-pointer">
@@ -178,7 +178,7 @@
 
                     <div x-show="form.host_type === 'redirect'" x-cloak>
                         <label class="block text-zinc-700 dark:text-zinc-300 font-medium mb-1.5">Destination URL</label>
-                        <input type="text" x-model="form.redirect_url" :required="form.host_type === 'redirect'" placeholder="https://lppm.unej.ac.id"
+                        <input type="text" x-model="form.redirect_url" :required="form.host_type === 'redirect'" placeholder="https://target.example.com"
                             class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:border-zinc-900 dark:focus:border-zinc-400">
                     </div>
                 </div>
@@ -393,7 +393,7 @@ function proxyApp() {
         form: {
             id: null,
             domain_name: '',
-            target_upstream: 'http://10.10.10.41:80',
+            target_upstream: '',
             host_type: 'proxy',
             redirect_url: '',
             redirect_status_code: 301,
@@ -455,7 +455,7 @@ function proxyApp() {
             this.form = {
                 id: null,
                 domain_name: '',
-                target_upstream: 'http://10.10.10.41:80',
+                target_upstream: '',
                 host_type: 'proxy',
                 redirect_url: '',
                 redirect_status_code: 301,
