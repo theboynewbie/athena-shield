@@ -903,7 +903,7 @@ func (e *Engine) verifyWPAdminSession(r *http.Request, host *store.ProxyHost) bo
 	}
 
 	baseUpstream := strings.TrimSpace(strings.SplitN(host.TargetUpstream, ",", 2)[0])
-	upstream := strings.TrimRight(baseUpstream, "/") + subPrefix + "/wp-admin/options-general.php"
+	upstream := strings.TrimRight(baseUpstream, "/") + subPrefix + "/wp-admin/profile.php"
 	req, err := http.NewRequest(http.MethodGet, upstream, nil)
 	ok := false
 	if err == nil {
