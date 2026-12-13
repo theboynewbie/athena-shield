@@ -816,20 +816,34 @@ func hasWordPressAdminCookie(r *http.Request) bool {
 	return strings.Contains(raw, "wordpress_logged_in_") || strings.Contains(raw, "wordpress_sec_")
 }
 
+func wpSubfolderPrefix(p string) string {
+	lower := strings.ToLower(p)
+	for _, marker := range []string{"/wp-json/", "/wp-admin/", "/index.php"} {
+		if idx := strings.Index(lower, marker); idx > 0 {
+			return strings.TrimRight(p[:idx], "/")
+		}
+	}
+	return ""
+}
+
 func isAdminCodeEditorRequest(r *http.Request, bodyText string) bool {
 	if (r.Method != http.MethodPost && r.Method != http.MethodPut && r.Method != http.MethodPatch) || !hasWordPressAdminCookie(r) {
 		return false
 	}
 	pathLower := strings.ToLower(r.URL.Path)
 	queryLower := strings.ToLower(r.URL.RawQuery)
-	if strings.HasPrefix(pathLower, "/wp-json/wp/v2/") || strings.HasPrefix(pathLower, "/wp-json/wpcode/") || strings.HasPrefix(pathLower, "/wp-json/elementor/") ||
+	if strings.Contains(pathLower, "/wp-json/wp/v2/") || strings.Contains(pathLower, "/wp-json/wpcode/") || strings.Contains(pathLower, "/wp-json/elementor/") ||
 		(strings.HasSuffix(pathLower, "/index.php") && strings.Contains(queryLower, "rest_route=/wp/v2/")) {
 		return true
 	}
-	if !adminEditorPaths[pathLower] {
+	relPath := pathLower
+	if sub := strings.ToLower(wpSubfolderPrefix(r.URL.Path)); sub != "" {
+		relPath = strings.TrimPrefix(pathLower, sub)
+	}
+	if !adminEditorPaths[relPath] {
 		return false
 	}
-	if pathLower != "/wp-admin/admin.php" && pathLower != "/wp-admin/admin-ajax.php" {
+	if relPath != "/wp-admin/admin.php" && relPath != "/wp-admin/admin-ajax.php" {
 		return true
 	}
 	if strings.Contains(queryLower, "page=wpcode") {
@@ -849,7 +863,8 @@ func (e *Engine) verifyWPAdminSession(r *http.Request, host *store.ProxyHost) bo
 	}
 	cookieHdr := r.Header.Get("Cookie")
 	reqHost := strings.SplitN(r.Host, ":", 2)[0]
-	key := cookieHdr + "|" + reqHost
+	subPrefix := wpSubfolderPrefix(r.URL.Path)
+	key := cookieHdr + "|" + reqHost + "|" + subPrefix
 
 	e.adminCacheMu.Lock()
 	if ent, ok := e.adminCache[key]; ok && time.Now().Before(ent.expiresAt) {
@@ -888,7 +903,7 @@ func (e *Engine) verifyWPAdminSession(r *http.Request, host *store.ProxyHost) bo
 	}
 
 	baseUpstream := strings.TrimSpace(strings.SplitN(host.TargetUpstream, ",", 2)[0])
-	upstream := strings.TrimRight(baseUpstream, "/") + "/wp-admin/options-general.php"
+	upstream := strings.TrimRight(baseUpstream, "/") + subPrefix + "/wp-admin/options-general.php"
 	req, err := http.NewRequest(http.MethodGet, upstream, nil)
 	ok := false
 	if err == nil {

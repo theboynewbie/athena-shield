@@ -405,7 +405,11 @@ func TestWPCodeAdminSnippetExemption(t *testing.T) {
 
 	cookieVal := "wordpress_logged_in_abc=admin%7C1799999999%7Ctok%7Csig"
 	eng.adminCacheMu.Lock()
-	eng.adminCache[cookieVal+"|pasca.unej.ac.id"] = adminCacheEntry{
+	eng.adminCache[cookieVal+"|pasca.unej.ac.id|"] = adminCacheEntry{
+		ok:        true,
+		expiresAt: time.Now().Add(time.Minute),
+	}
+	eng.adminCache[cookieVal+"|pasca.unej.ac.id|/doktorkesmas"] = adminCacheEntry{
 		ok:        true,
 		expiresAt: time.Now().Add(time.Minute),
 	}
@@ -418,5 +422,14 @@ func TestWPCodeAdminSnippetExemption(t *testing.T) {
 
 	if dec := eng.Inspect(req, host, phpSnippet); dec.Blocked {
 		t.Fatalf("expected verified WPCode admin PHP snippet save to pass, got %+v", dec)
+	}
+
+	// Subfolder WordPress Gutenberg Custom HTML save via REST API
+	gutenbergJSON := []byte(`{"id":42,"content":"<!-- wp:html -->\n<button onclick=\"renderChart()\">Lihat Tabel</button><script>console.log('ok')</script>\n<!-- /wp:html -->"}`)
+	reqGutenberg := makeReq("POST", "https://pasca.unej.ac.id/doktorkesmas/wp-json/wp/v2/pages/42", "", gutenbergJSON, "application/json")
+	reqGutenberg.Host = "pasca.unej.ac.id"
+	reqGutenberg.Header.Set("Cookie", cookieVal)
+	if dec := eng.Inspect(reqGutenberg, host, gutenbergJSON); dec.Blocked {
+		t.Fatalf("expected verified subfolder Gutenberg Custom HTML save to pass, got %+v", dec)
 	}
 }
