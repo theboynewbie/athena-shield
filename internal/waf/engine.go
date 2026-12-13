@@ -862,9 +862,10 @@ func (e *Engine) verifyWPAdminSession(r *http.Request, host *store.ProxyHost) bo
 		return false
 	}
 	cookieHdr := r.Header.Get("Cookie")
+	wpNonce := r.Header.Get("X-WP-Nonce")
 	reqHost := strings.SplitN(r.Host, ":", 2)[0]
 	subPrefix := wpSubfolderPrefix(r.URL.Path)
-	key := cookieHdr + "|" + reqHost + "|" + subPrefix
+	key := cookieHdr + "|" + wpNonce + "|" + reqHost + "|" + subPrefix
 
 	e.adminCacheMu.Lock()
 	if ent, ok := e.adminCache[key]; ok && time.Now().Before(ent.expiresAt) {
@@ -903,7 +904,13 @@ func (e *Engine) verifyWPAdminSession(r *http.Request, host *store.ProxyHost) bo
 	}
 
 	baseUpstream := strings.TrimSpace(strings.SplitN(host.TargetUpstream, ",", 2)[0])
-	upstream := strings.TrimRight(baseUpstream, "/") + subPrefix + "/wp-admin/profile.php"
+	// REST API requests (/wp-json/) only receive wordpress_logged_in_* (not /wp-admin-scoped wordpress_sec_*),
+	// so verify them via /wp-json/wp/v2/users/me with X-WP-Nonce instead of /wp-admin/profile.php.
+	probePath := "/wp-admin/profile.php"
+	if wpNonce != "" {
+		probePath = "/wp-json/wp/v2/users/me"
+	}
+	upstream := strings.TrimRight(baseUpstream, "/") + subPrefix + probePath
 	req, err := http.NewRequest(http.MethodGet, upstream, nil)
 	ok := false
 	if err == nil {
@@ -913,6 +920,9 @@ func (e *Engine) verifyWPAdminSession(r *http.Request, host *store.ProxyHost) bo
 			req.Header.Set("X-Forwarded-Host", reqHost)
 		}
 		req.Header.Set("Cookie", cookieHdr)
+		if wpNonce != "" {
+			req.Header.Set("X-WP-Nonce", wpNonce)
+		}
 		req.Header.Set("X-Forwarded-Proto", "https")
 		req.Header.Set("User-Agent", "Athena-Shield-SessionCheck")
 		client := e.verifyClient
